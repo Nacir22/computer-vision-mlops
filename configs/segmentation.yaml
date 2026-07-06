@@ -1,0 +1,54 @@
+# Tier 3 — semantic segmentation with DeepLabV3-ResNet50 (COCO/VOC-pretrained).
+#
+# IMPORTANT: only a small fraction of VOC images have segmentation masks
+# (VOC2007: ~422 train/val; VOC2012: ~2,913). Default here is VOC2012's
+# seg subset since 422 images is too few for meaningful fine-tuning.
+#
+# Compute budget: 20 epochs x ~8-12 min/epoch on ~2.3k images @ 8-16 GB GPU
+# ≈ 3-4 hours. Expect mIoU ≈ 0.55-0.65 (pretrained head helps a lot).
+
+task: segmentation
+
+data:
+  config: configs/data.yaml
+  year: "2012"             # overrides data.yaml year — seg needs VOC2012's mask subset
+  image_set: train         # VOC2012 seg train (~1,464 imgs); val (~1,449) for eval
+  image_size: 480
+  batch_size: 8            # 8 GB VRAM-safe at 480px; drop to 4 if OOM
+  num_workers: 4
+
+model:
+  architecture: deeplabv3_resnet50
+  pretrained: true
+  num_classes: 21          # 20 classes + background; 255 = ignore (void border)
+  aux_loss: true
+
+training:
+  epochs: 20
+  optimizer: sgd
+  lr: 1.0e-2
+  momentum: 0.9
+  weight_decay: 1.0e-4
+  scheduler: poly          # standard for segmentation
+  poly_power: 0.9
+  mixed_precision: true
+  grad_clip_norm: 10.0
+  aux_loss_weight: 0.4
+  early_stopping:
+    patience: 5
+    metric: val_miou
+    mode: max
+  seed: 42
+
+loss:
+  name: cross_entropy
+  ignore_index: 255
+
+checkpoints:
+  dir: models/checkpoints
+  filename: segmentation_best.pt
+  save_last: true
+
+mlflow:
+  config: configs/mlflow.yaml
+  run_name: segmentation-deeplabv3-r50

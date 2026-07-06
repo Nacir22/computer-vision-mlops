@@ -1,0 +1,859 @@
+% =====================================================================
+% Tutoriel (FR) — Projet CV MLOps sur Pascal VOC, expliqué pas à pas
+% Compilation :  pdflatex tutoriel_fr.tex  (x2 pour la table des matières)
+% Compatible Overleaf, MiKTeX, TeX Live. Aucune image externe requise.
+% =====================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{tcolorbox}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,urlcolor=blue!60!black]{hyperref}
+
+% ---------- Couleurs ----------
+\definecolor{codebg}{RGB}{245,245,244}
+\definecolor{codekw}{RGB}{0,92,153}
+\definecolor{codestr}{RGB}{163,21,21}
+\definecolor{codecom}{RGB}{0,128,0}
+\definecolor{boxblue}{RGB}{225,238,250}
+\definecolor{boxamber}{RGB}{253,243,222}
+
+% ---------- Listings ----------
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  keywordstyle=\color{codekw}\bfseries,
+  stringstyle=\color{codestr},
+  commentstyle=\color{codecom}\itshape,
+  showstringspaces=false,
+  breaklines=true,
+  frame=single,
+  framerule=0pt,
+  xleftmargin=6pt, xrightmargin=6pt,
+  aboveskip=8pt, belowskip=8pt,
+  literate=
+    {é}{{\'e}}1 {è}{{\`e}}1 {ê}{{\^e}}1 {ë}{{\"e}}1
+    {à}{{\`a}}1 {â}{{\^a}}1 {î}{{\^i}}1 {ï}{{\"i}}1
+    {ô}{{\^o}}1 {ù}{{\`u}}1 {û}{{\^u}}1 {ç}{{\c c}}1
+    {É}{{\'E}}1 {È}{{\`E}}1 {À}{{\`A}}1 {Ç}{{\c C}}1
+    {→}{{$\rightarrow$}}1 {≈}{{$\approx$}}1 {×}{{$\times$}}1
+}
+\lstdefinestyle{py}{language=Python}
+\lstdefinestyle{sh}{language=bash}
+\lstdefinestyle{yml}{language=,keywordstyle=\color{codekw}}
+
+% ---------- Encadrés pédagogiques ----------
+\newtcolorbox{pourquoi}{colback=boxblue,colframe=blue!45!black,
+  title=\textbf{Pourquoi ?},fonttitle=\bfseries,left=6pt,right=6pt}
+\newtcolorbox{piege}{colback=boxamber,colframe=orange!70!black,
+  title=\textbf{Pi\`ege classique de junior},fonttitle=\bfseries,left=6pt,right=6pt}
+
+\title{\textbf{Un pipeline Computer Vision MLOps de bout en bout}\\
+\large Tutoriel pas \`a pas sur Pascal VOC : classification, d\'etection, segmentation\\
+\normalsize dataset $\rightarrow$ entra\^inement $\rightarrow$ MLflow $\rightarrow$ ONNX $\rightarrow$ FastAPI $\rightarrow$ Docker $\rightarrow$ Kubernetes $\rightarrow$ Kubeflow}
+\author{Projet \texttt{computer-vision-mlops} --- guide pour ing\'enieur junior}
+\date{Juillet 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Ce document explique, \'etape par \'etape et avec les justifications de conception,
+un projet portfolio de Computer Vision couvrant le cycle de vie complet d'un
+mod\`ele : ingestion et validation des donn\'ees, analyse exploratoire,
+entra\^inement avec suivi d'exp\'eriences, \'evaluation, export ONNX,
+benchmark de latence, service d'inf\'erence FastAPI, conteneurisation Docker,
+d\'eploiement Kubernetes local et pipeline Kubeflow. Le tout est dimensionn\'e
+pour \emph{un seul GPU grand public (8--16 Go) ou un CPU}, avec un budget
+total de 15 \`a 25 heures d'entra\^inement. L'objectif p\'edagogique : comprendre
+non seulement \emph{comment} chaque brique fonctionne, mais \emph{pourquoi}
+elle est l\`a et ce qu'un recruteur attend que vous sachiez en expliquer.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{Vue d'ensemble : que construit-on, et pourquoi ainsi ?}
+% =====================================================================
+
+\subsection{Le principe directeur : profondeur avant largeur}
+
+Le projet suit une r\`egle simple : \textbf{une cha\^ine compl\`ete qui marche vaut
+mieux que trois cha\^ines \`a moiti\'e finies}. En entretien, montrer un mod\`ele
+entra\^in\'e, \'evalu\'e, export\'e, servi et test\'e correctement est bien plus
+convaincant que trois t\^aches bancales. D'o\`u une organisation en
+\emph{tiers de priorit\'e} :
+
+\begin{center}
+\begin{tabular}{@{}clp{8.2cm}@{}}
+\toprule
+\textbf{Tier} & \textbf{Contenu} & \textbf{Statut attendu} \\
+\midrule
+1 & Classification multi-label + toute la cha\^ine MLOps & \`A terminer \emph{obligatoirement} en premier \\
+2 & D\'etection d'objets (Faster R-CNN) & R\'eutilise la m\^eme infrastructure \\
+3 & Segmentation s\'emantique (DeepLabV3) & Objectif bonus \\
+4 & Kubernetes local + pipeline Kubeflow & Vitrine infra, honn\^etement \'etiquet\'ee \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{pourquoi}
+Si le temps manque, on coupe \emph{par le bas de la liste} (tier 4, puis 3),
+jamais au milieu de la cha\^ine. Un pipeline sans \'etape de validation des
+donn\'ees ou sans tests est cass\'e ; un projet sans segmentation est simplement
+plus petit. Savoir expliquer ce choix de p\'erim\`etre est en soi un signal fort
+en entretien MLOps.
+\end{pourquoi}
+
+\subsection{L'architecture en un sch\'ema}
+
+\begin{lstlisting}[style=yml]
+data/raw (VOCdevkit)                     models/checkpoints/*.pt
+     |                                         |
+download_voc.py -> validate_dataset.py -> train_{tache}.py -> evaluate_{tache}.py
+     |                   |                    |    |
+     |             dataset_stats.py      MLflow (mlruns/)
+     |             preprocessing.py           |
+     |              (split fige)         export_onnx.py -> models/onnx/*.onnx
+     |                                        |                  |
+notebooks 01-03                     verification de parite   benchmark.py
+                                                                 |
+                            FastAPI (src/api) <- ONNX Runtime <--+
+                                   |
+                        Docker -> Kubernetes (Minikube/Kind)
+                                   |
+                     Pipeline Kubeflow (runner local / compilation)
+\end{lstlisting}
+
+Trois d\'ecisions structurantes \`a retenir d\`es maintenant :
+\begin{enumerate}[nosep]
+  \item \textbf{Le serving est sans PyTorch} : l'API ne charge que des mod\`eles
+        ONNX via ONNX Runtime. Image Docker $\approx$ 600 Mo au lieu de 3 Go+.
+  \item \textbf{Un seul chemin de code} : les composants Kubeflow appellent les
+        m\^emes scripts CLI que vous lancez \`a la main. Pas de d\'erive possible.
+  \item \textbf{Splits fig\'es sur disque} : la liste d'images et le d\'ecoupage
+        train/val sont des fichiers JSON versionnables. Chaque \'etape lit les
+        m\^emes donn\'ees --- reproductibilit\'e garantie.
+\end{enumerate}
+
+\subsection{Pourquoi Pascal VOC ?}
+
+VOC2007 \texttt{trainval} contient $\approx$ 5\,011 images, 20 classes, 450 Mo.
+C'est petit --- et c'est voulu :
+\begin{itemize}[nosep]
+  \item t\'el\'echargement en quelques minutes (COCO : $\approx$ 20 Go) ;
+  \item une \'epoque de fine-tuning de classification : 2--4 min sur GPU 8 Go ;
+  \item \emph{un seul dataset} sert les trois t\^aches : les cat\'egories d'objets
+        donnent les labels de classification, les bo\^ites englobantes servent
+        la d\'etection, les masques servent la segmentation.
+\end{itemize}
+
+Limites assum\'ees (et document\'ees dans le README) : d\'es\'equilibre de classes
+r\'eel (\texttt{person} appara\^it dans $\approx$ 40\,\% des images, \texttt{sheep}
+dans quelques pourcents), et surtout \textbf{seule une petite fraction des images
+poss\`ede des masques de segmentation} (VOC2007 : $\approx$ 422 ; VOC2012 :
+$\approx$ 2\,913). La segmentation utilise donc le sous-ensemble VOC2012.
+
+% =====================================================================
+\section{\'Etape 1 --- Squelette du projet et configuration}
+% =====================================================================
+
+\subsection{Arborescence}
+
+\begin{lstlisting}[style=yml]
+computer-vision-mlops/
+├── configs/            # YAML : data, classification, detection,
+│                       #        segmentation, inference, mlflow
+├── data/               # raw/ (gitignore), processed/ (splits, stats)
+├── notebooks/          # 01 EDA, 02 resultats, 03 analyse d'erreurs
+├── src/
+│   ├── data/           # telechargement, parsing, validation, datasets
+│   ├── models/         # les 3 modeles + model_factory
+│   ├── training/       # train_*.py, losses, metrics, optim, scheduler
+│   ├── evaluation/     # evaluate_*.py, error_analysis, benchmark
+│   ├── inference/      # export_onnx, onnx_inference, demos
+│   ├── api/            # FastAPI : main, routes, schemas, services
+│   └── utils/          # config, logger, seed, device, visualisation
+├── models/             # checkpoints/ et onnx/ (gitignore)
+├── pipelines/kubeflow/ # pipeline KFP v2
+├── deployment/         # kubernetes/ + monitoring/
+├── tests/              # pytest
+└── scripts/            # smoke_test.sh, run_tier1.sh, ...
+\end{lstlisting}
+
+\subsection{Tout est pilot\'e par la configuration}
+
+Aucun chemin ni hyperparam\`etre n'est cod\'e en dur : chaque script re\c coit
+\texttt{--config chemin/vers/fichier.yaml}. Le chargeur
+(\texttt{src/utils/config.py}) offre un acc\`es par attributs :
+
+\begin{lstlisting}[style=py]
+cfg = load_config("configs/classification.yaml")
+cfg.model.architecture        # "resnet18"
+cfg.training.early_stopping.patience   # 5
+cfg.get_nested("a.b.c", defaut)        # acces tolerant
+\end{lstlisting}
+
+\begin{pourquoi}
+S\'eparer code et configuration permet : (1) de relancer une exp\'erience en
+changeant un YAML sans toucher au code ; (2) de logguer la config compl\`ete
+dans MLflow, donc de savoir \emph{exactement} ce qui a produit chaque
+r\'esultat ; (3) de faire tourner les m\^emes scripts en local, dans Docker et
+dans Kubeflow.
+\end{pourquoi}
+
+\subsection{D\'etection du GPU avec repli CPU}
+
+R\`egle du projet : \textbf{tout doit fonctionner sans GPU}, juste plus lentement.
+
+\begin{lstlisting}[style=py]
+# src/utils/device.py
+device = "cuda" if torch.cuda.is_available() else "cpu"
+
+def amp_enabled(requested: bool) -> bool:
+    # La precision mixte n'est activee QUE si CUDA existe reellement
+    return bool(requested) and torch.cuda.is_available()
+\end{lstlisting}
+
+La graine al\'eatoire est fix\'ee partout (\texttt{src/utils/seed.py}) : Python,
+NumPy, torch CPU et CUDA, plus un \texttt{worker\_init\_fn} pour les workers du
+\texttt{DataLoader} --- sinon les augmentations ne sont pas reproductibles.
+
+% =====================================================================
+\section{\'Etape 2 --- Donn\'ees : t\'el\'echarger, valider, comprendre}
+% =====================================================================
+
+\subsection{T\'el\'echargement avec sous-\'echantillonnage}
+
+\begin{lstlisting}[style=sh]
+# Jeu complet VOC2007 trainval (~5 011 images)
+python src/data/download_voc.py --config configs/data.yaml
+
+# Iteration rapide : plafonner a 1 000 images
+python src/data/download_voc.py --config configs/data.yaml --subset-size 1000
+\end{lstlisting}
+
+Le point important n'est pas le t\'el\'echargement (d\'el\'egu\'e \`a
+\texttt{torchvision}), mais la \textbf{liste d'identifiants fig\'ee} \'ecrite dans
+\texttt{data/processed/splits/voc2007\_trainval\_subset.json} : le
+sous-\'echantillon est tir\'e avec une graine fixe, puis \emph{tout le reste du
+projet lit ce fichier}. Relancer le script redonne exactement le m\^eme
+sous-ensemble.
+
+\subsection{Validation : une porte, pas une formalit\'e}
+
+\texttt{validate\_dataset.py} v\'erifie : la structure des dossiers, que chaque
+image se d\'ecode (\texttt{PIL.verify()}), les tailles minimales, les ratios
+d'aspect aberrants, que chaque XML se parse, que les classes sont connues, que
+les bo\^ites sont dans l'image et non d\'eg\'en\'er\'ees
+($x_1 < x_2$, $y_1 < y_2$, taille $\geq$ 2 px), et --- en option --- que les
+masques PNG correspondent aux dimensions de l'image avec des valeurs dans
+$\{0..20, 255\}$.
+
+\begin{lstlisting}[style=sh]
+python src/data/validate_dataset.py --config configs/data.yaml
+echo $?   # 0 si OK, 1 si erreurs -> utilisable comme porte de pipeline
+\end{lstlisting}
+
+\begin{pourquoi}
+Le script sort avec un code d'erreur non nul en cas de probl\`eme : dans le
+pipeline Kubeflow, l'\'etape \guillemotleft{} validate \guillemotright{} \emph{bloque} tout ce qui suit.
+C'est le r\'eflexe MLOps fondamental : ne jamais entra\^iner sur des donn\'ees
+qu'on n'a pas v\'erifi\'ees programmatiquement.
+\end{pourquoi}
+
+\subsection{Statistiques et d\'es\'equilibre de classes}
+
+\texttt{dataset\_stats.py} calcule la distribution des classes (par objet et
+par image), les objets par image, les tailles d'images, l'aire relative des
+bo\^ites, et surtout le \textbf{ratio de d\'es\'equilibre} et les
+\texttt{pos\_weight} par classe :
+
+\[
+\text{pos\_weight}_c \;=\; \min\!\left(\max\!\left(\frac{N - N_c}{N_c},\, 1\right),\, 20\right)
+\]
+
+o\`u $N$ est le nombre total d'images et $N_c$ le nombre d'images contenant la
+classe $c$. Ce vecteur est \'ecrit dans \texttt{pos\_weight.json} et consomm\'e
+par la loss d'entra\^inement (\S\ref{sec:classif}). Le plafond \`a 20 \'evite
+qu'une classe ultra-rare fasse exploser les gradients.
+
+\subsection{Split train/val stratifi\'e et fig\'e}
+
+Le d\'ecoupage (\texttt{preprocessing.py}) est \emph{approximativement}
+stratifi\'e pour du multi-label : chaque image est group\'ee selon sa classe la
+plus rare, puis chaque groupe est d\'ecoup\'e s\'epar\'ement. R\'esultat : les
+classes rares sont pr\'esentes \`a la fois en train et en val.
+
+\begin{piege}
+Refaire un split al\'eatoire \`a chaque ex\'ecution (par exemple avec
+\texttt{train\_test\_split} sans graine ni persistance) rend toute comparaison
+entre runs invalide : vous ne savez plus si l'am\'elioration vient du mod\`ele ou
+du tirage. Ici le split est \'ecrit une fois dans un JSON et relu partout.
+\end{piege}
+
+Le notebook \texttt{01\_dataset\_exploration.ipynb} visualise tout cela et en
+tire trois conclusions qui \emph{dictent des choix techniques} : le
+multi-label impose sigmo\"ide + BCE (pas de softmax) ; le d\'es\'equilibre impose
+\texttt{pos\_weight} et des m\'etriques macro ; la pr\'edominance de petits
+objets temp\`ere les attentes en d\'etection.
+
+% =====================================================================
+\section{\'Etape 3 --- Datasets PyTorch et augmentations}
+% =====================================================================
+
+\subsection{Trois datasets, trois formats de cibles}
+
+\begin{center}
+\begin{tabular}{@{}lp{5.2cm}p{6cm}@{}}
+\toprule
+\textbf{T\^ache} & \textbf{Source d'annotation} & \textbf{Cible produite} \\
+\midrule
+Classification & cat\'egories pr\'esentes dans l'image & vecteur multi-hot de dimension 20 \\
+D\'etection & bo\^ites \texttt{<bndbox>} du XML & \texttt{\{boxes (N,4), labels 1..20\}} (0 = fond) \\
+Segmentation & masques PNG en mode palette & classe par pixel 0..20, 255 = bord ignor\'e \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Deux subtilit\'es qui font souvent trébucher :
+
+\begin{piege}
+\textbf{(1) Les labels de d\'etection sont d\'ecal\'es de +1} : dans l'API
+TorchVision, la classe 0 est r\'eserv\'ee au fond (background). Oublier ce
+d\'ecalage donne un mod\`ele qui \guillemotleft{} apprend \guillemotright{} mais pr\'edit n'importe quoi.
+\textbf{(2) Les masques VOC doivent \^etre lus avec PIL, pas OpenCV} :
+\texttt{cv2.imread} d\'ecode les couleurs de la palette (RGB), alors que PIL
+conserve les \emph{indices} de palette, qui sont les identifiants de classe.
+\end{piege}
+
+\subsection{Augmentations s\^ures pour bo\^ites et masques}
+
+Le projet utilise Albumentations, volontairement avec un jeu modeste :
+flip horizontal, crop redimensionn\'e, luminosit\'e/contraste, l\'eger flou ou
+bruit, petite rotation. L'essentiel est ailleurs :
+
+\begin{lstlisting}[style=py]
+# Detection : les boites suivent la geometrie automatiquement
+A.Compose([...], bbox_params=A.BboxParams(
+    format="pascal_voc", label_fields=["labels"], min_visibility=0.3))
+
+# Segmentation : le masque suit l'image (interpolation plus proche voisin)
+transformed = transforms(image=image, mask=mask)
+\end{lstlisting}
+
+\begin{pourquoi}
+Une transformation g\'eom\'etrique appliqu\'ee \`a l'image mais pas \`a ses
+annotations d\'etruit silencieusement le signal d'apprentissage. Albumentations
+g\`ere la coh\'erence image/bo\^ites/masque nativement --- c'est la raison de son
+choix face \`a des transformations manuelles.
+\end{pourquoi}
+
+Autre d\'etail : pour la d\'etection, \emph{pas de resize dans les transforms}.
+Faster R-CNN int\`egre son propre module (\texttt{GeneralizedRCNNTransform})
+qui redimensionne et normalise en interne.
+
+% =====================================================================
+\section{\'Etape 4 --- Entra\^inement de la classification (Tier 1)}
+\label{sec:classif}
+% =====================================================================
+
+\subsection{Pourquoi du multi-label, et pas du softmax ?}
+
+Une image VOC contient souvent plusieurs classes (une personne \emph{et} un
+chien \emph{et} une voiture). La sortie est donc 20 logits ind\'ependants passés
+dans une sigmo\"ide, entra\^in\'es avec \texttt{BCEWithLogitsLoss} --- et non un
+softmax qui forcerait les classes \`a \^etre exclusives.
+
+\begin{lstlisting}[style=py]
+# Loss avec ponderation par classe (desequilibre)
+pos_weight = torch.tensor([...])  # lu depuis pos_weight.json
+criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
+\end{lstlisting}
+
+\subsection{Transfert d'apprentissage en deux temps}
+
+Le mod\`ele est un ResNet18 pr\'e-entra\^in\'e ImageNet dont on remplace la
+derni\`ere couche :
+
+\begin{enumerate}[nosep]
+  \item \textbf{\'Epoques 1--4} : backbone gel\'e, seule la t\^ete apprend
+        (lr $=10^{-3}$). Rapide et stable.
+  \item \textbf{\`A partir de l'\'epoque 5} : d\'egel du dernier bloc
+        (\texttt{layer4}) avec un lr r\'eduit ($10^{-4}$), ajout\'e comme second
+        groupe de param\`etres de l'optimiseur.
+\end{enumerate}
+
+\begin{pourquoi}
+Le backbone ImageNet sait d\'ej\`a extraire des contours, textures et formes.
+Le d\'egeler d'embl\'ee avec un grand lr d\'etruirait ces poids (\guillemotleft{} catastrophic
+forgetting \guillemotright{}) ; ne jamais le d\'egeler plafonne la performance. Le d\'egel
+progressif avec lr diff\'erenci\'e est le compromis standard --- et une excellente
+r\'eponse d'entretien.
+\end{pourquoi}
+
+\subsection{La boucle d'entra\^inement, annot\'ee}
+
+Chaque \'el\'ement de la boucle (\texttt{train\_classification.py}) a une raison d'\^etre :
+
+\begin{center}
+\begin{tabular}{@{}lp{9.2cm}@{}}
+\toprule
+\textbf{\'El\'ement} & \textbf{R\^ole} \\
+\midrule
+\texttt{autocast} + \texttt{GradScaler} & Pr\'ecision mixte : $\approx$ 2$\times$ plus rapide sur GPU, d\'esactiv\'ee automatiquement sur CPU \\
+\texttt{clip\_grad\_norm} (5.0) & Emp\^eche un batch pathologique de faire diverger l'entra\^inement \\
+Early stopping (patience 5) & Arr\^ete quand \texttt{val\_f1\_macro} stagne : \'economise le budget compute \\
+Checkpoint \guillemotleft{} best \guillemotright{} & Sauvegard\'e \emph{uniquement} quand la m\'etrique surveill\'ee s'am\'eliore \\
+\texttt{EpochTimer} & Apr\`es l'\'epoque 1, affiche l'estimation du temps total : signal d'abandon pr\'ecoce si le budget explose \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{piege}
+S\'electionner le mod\`ele sur \texttt{val\_loss} ou l'accuracy globale : avec 20
+classes d\'es\'equilibr\'ees, un mod\`ele peut avoir une bonne accuracy en ignorant
+les classes rares. Ici la s\'election se fait sur le \textbf{F1 macro} (chaque
+classe compte autant), coh\'erent avec l'objectif.
+\end{piege}
+
+\subsection{MLflow : le carnet de laboratoire}
+
+Chaque run loggue : la config aplatie (hyperparam\`etres), les losses et
+m\'etriques par \'epoque, le lr courant, la machine utilis\'ee, le temps total,
+les courbes d'entra\^inement (PNG), le F1 par classe (JSON), et le meilleur
+checkpoint en artefact.
+
+\begin{lstlisting}[style=sh]
+mlflow ui --host 0.0.0.0 --port 5000   # -> http://localhost:5000
+\end{lstlisting}
+
+Le \emph{tracking} est un simple dossier local \texttt{mlruns/} : aucune
+infrastructure \`a maintenir. Pour comparer des runs : cocher plusieurs runs
+$\rightarrow$ \guillemotleft{} Compare \guillemotright{} $\rightarrow$ tracer \texttt{val\_f1\_macro} par \'epoque, ou
+utiliser la vue en coordonn\'ees parall\`eles pour relier hyperparam\`etres et
+r\'esultats.
+
+\begin{pourquoi}
+Pourquoi pas un serveur MLflow h\'eberg\'e ? \`A l'\'echelle d'une personne, un
+serveur n'apporte que de la charge op\'erationnelle. Le passage \`a un serveur
+distant plus tard = une variable d'environnement
+(\texttt{MLFLOW\_TRACKING\_URI}). Savoir dire \guillemotleft{} je n'ai pas mont\'e cette infra
+\emph{parce que} \guillemotright{} vaut mieux que l'avoir mont\'ee sans raison.
+\end{pourquoi}
+
+\subsection{Lancer l'entra\^inement}
+
+\begin{lstlisting}[style=sh]
+# Test de fumee : 1 epoque, 4 batchs (verifie toute la mecanique)
+python src/training/train_classification.py \
+    --config configs/classification.yaml --epochs 1 --max-batches 4
+
+# Entrainement complet (~30-60 min sur GPU 8-16 Go)
+python src/training/train_classification.py --config configs/classification.yaml
+\end{lstlisting}
+
+Attente r\'ealiste \`a ce budget : \textbf{F1 macro $\approx$ 0{,}65--0{,}80}. Ce ne sont
+pas des chiffres d'\'etat de l'art, et le README l'assume explicitement.
+
+% =====================================================================
+\section{\'Etape 5 --- Export ONNX, parit\'e num\'erique et benchmark}
+% =====================================================================
+
+\subsection{Pourquoi ONNX ?}
+
+\begin{itemize}[nosep]
+  \item \textbf{D\'ecouplage} : le conteneur de serving n'a pas besoin de
+        PyTorch (image 5$\times$ plus l\'eg\`ere).
+  \item \textbf{Performance CPU} : ONNX Runtime est g\'en\'eralement
+        1{,}5--3$\times$ plus rapide que PyTorch eager sur des mod\`eles de
+        taille ResNet.
+  \item \textbf{Portabilit\'e} : le m\^eme fichier \texttt{.onnx} se sert depuis
+        Python, C++, C\#, ou un moteur sp\'ecialis\'e (TensorRT, OpenVINO).
+\end{itemize}
+
+\subsection{L'export est une porte de qualit\'e, pas une conversion}
+
+\begin{lstlisting}[style=sh]
+python src/inference/export_onnx.py --task classification \
+    --checkpoint models/checkpoints/classification_best.pt
+\end{lstlisting}
+
+Le script fait trois choses, dans l'ordre :
+\begin{enumerate}[nosep]
+  \item \texttt{torch.onnx.export} avec axe de batch dynamique
+        (classification/segmentation) ;
+  \item v\'erification structurelle : \texttt{onnx.checker.check\_model} ;
+  \item \textbf{v\'erification de parit\'e num\'erique} : la m\^eme entr\'ee passe
+        dans le mod\`ele PyTorch et dans la session ONNX Runtime ; si
+        $\max |y_{torch} - y_{onnx}| > 10^{-3}$, l'export \emph{\'echoue}.
+\end{enumerate}
+
+\begin{piege}
+Exporter sans comparer les sorties. Une conversion ONNX peut \guillemotleft{} r\'eussir \guillemotright{}
+tout en produisant un graphe subtilement faux (op\'erateur approxim\'e, mauvaise
+normalisation trac\'ee). Le contr\^ole de parit\'e transforme ce bug silencieux en
+\'echec bruyant --- avant le d\'eploiement.
+\end{piege}
+
+Cas particulier : Faster R-CNN s'exporte en forme fixe batch~1 (limitation du
+tra\c cage des mod\`eles de d\'etection TorchVision, dont les sorties d\'ependent du
+contenu). C'est document\'e, pas cach\'e.
+
+\subsection{Benchmark honn\^ete}
+
+\begin{lstlisting}[style=sh]
+python src/evaluation/benchmark.py --task classification --backend both \
+    --checkpoint models/checkpoints/classification_best.pt \
+    --model models/onnx/classification.onnx
+\end{lstlisting}
+
+M\'ethodologie : 10 it\'erations d'\'echauffement (\emph{warm-up}), taille
+d'entr\'ee fixe, 100 mesures, rapport de la moyenne \emph{et} des percentiles
+p50/p95/p99, FPS, et la machine exacte utilis\'ee. Les r\'esultats s'accumulent
+dans un JSON avec la plateforme --- le tableau du README doit contenir des
+chiffres \emph{mesur\'es}, jamais des chiffres invent\'es.
+
+\begin{pourquoi}
+Pourquoi le warm-up ? Les premi\`eres inf\'erences payent l'allocation m\'emoire,
+la compilation des noyaux et le remplissage des caches : les inclure fausse la
+latence. Pourquoi p95/p99 ? En production, c'est la queue de distribution qui
+d\'eclenche les timeouts, pas la moyenne.
+\end{pourquoi}
+
+% =====================================================================
+\section{\'Etape 6 --- Servir le mod\`ele : FastAPI puis Docker}
+% =====================================================================
+
+\subsection{L'API}
+
+\begin{lstlisting}[style=sh]
+uvicorn src.api.main:app --host 0.0.0.0 --port 8000
+# Documentation interactive Swagger : http://localhost:8000/docs
+curl -X POST http://localhost:8000/predict/classification -F "file=@chien.jpg"
+\end{lstlisting}
+
+\begin{center}
+\begin{tabular}{@{}lp{8.6cm}@{}}
+\toprule
+\textbf{Endpoint} & \textbf{R\^ole} \\
+\midrule
+\texttt{GET /health} & Vivacit\'e + liste des mod\`eles charg\'es \\
+\texttt{GET /model/info} & Chemin, provider, forme d'entr\'ee par t\^ache \\
+\texttt{POST /predict/classification} & Image multipart $\rightarrow$ labels + confiances + latence \\
+\texttt{POST /predict/detection} & Bo\^ites reprojet\'ees dans les pixels d'origine \\
+\texttt{POST /predict/segmentation} & Pourcentages de pixels par classe ; \texttt{?return\_mask=true} ajoute le masque en PNG base64 \\
+\texttt{POST /benchmark} & Micro-benchmark du mod\`ele charg\'e \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Points d'architecture \`a savoir expliquer :
+\begin{itemize}[nosep]
+  \item Les mod\`eles ONNX sont charg\'es \textbf{une fois au d\'emarrage}
+        (\emph{lifespan} FastAPI), pas \`a chaque requ\^ete.
+  \item Un mod\`ele absent sur le disque $\Rightarrow$ son endpoint renvoie
+        \texttt{503}, les autres continuent de servir. La m\^eme image Docker
+        sert donc un d\'eploiement \guillemotleft{} Tier 1 seul \guillemotright{} ou complet.
+  \item Les uploads sont valid\'es : type MIME (\texttt{415} sinon), taille
+        maximale, d\'ecodage r\'eel de l'image (\texttt{422} sinon), dimensions
+        minimales. \textbf{Ne jamais faire confiance \`a une entr\'ee utilisateur.}
+  \item Le pr\'etraitement de l'API (NumPy/OpenCV) reproduit \emph{exactement}
+        les transformations d'\'evaluation --- m\^eme resize, m\^eme normalisation
+        ImageNet. Un \'ecart ici d\'egrade les pr\'edictions silencieusement.
+\end{itemize}
+
+\subsection{Docker}
+
+\begin{lstlisting}[style=sh]
+docker build -t cv-mlops-api .
+docker run -p 8000:8000 cv-mlops-api
+docker compose up --build     # --profile dev ajoute l'UI MLflow sur :5000
+\end{lstlisting}
+
+Le \texttt{Dockerfile} part de \texttt{python:3.10-slim} et installe
+\texttt{requirements-serve.txt} (FastAPI, ONNX Runtime, OpenCV headless,
+NumPy) --- \emph{pas} \texttt{requirements.txt}. Il inclut un
+\texttt{HEALTHCHECK} qui interroge \texttt{/health}.
+
+\begin{pourquoi}
+S\'eparer les d\'ependances d'entra\^inement et de serving est la d\'ecision la
+plus rentable du projet : image plus petite (600 Mo vs 3 Go+), surface
+d'attaque r\'eduite, d\'emarrage plus rapide, et c'est ONNX qui rend cette
+s\'eparation possible. En entretien, c'est l'exemple concret \`a citer.
+\end{pourquoi}
+
+% =====================================================================
+\section{\'Etape 7 --- D\'etection d'objets (Tier 2)}
+% =====================================================================
+
+Mod\`ele : \textbf{Faster R-CNN ResNet50-FPN} pr\'e-entra\^in\'e COCO
+(jamais de \guillemotleft{} from scratch \guillemotright{} : le budget l'interdit et le transfert est
+sup\'erieur de toute fa\c con). On remplace la t\^ete de pr\'ediction par une t\^ete
+\`a 21 classes (20 VOC + fond), et on ne rend entra\^inables que les 3 derniers
+blocs du backbone.
+
+Sp\'ecificit\'es de la boucle d'entra\^inement d\'etection :
+\begin{itemize}[nosep]
+  \item En mode \texttt{train}, le mod\`ele TorchVision re\c coit \emph{images et
+        cibles} et renvoie directement un \textbf{dictionnaire de losses}
+        (classification, r\'egression de bo\^ites, objectness, RPN) qu'on somme.
+  \item Batching par listes (\texttt{collate\_fn} d\'edi\'e) car les images ont
+        des tailles variables.
+  \item Garde-fou : si la loss devient non finie, arr\^et imm\'ediat avec le
+        d\'etail des composantes --- la d\'etection diverge plus volontiers que la
+        classification (lr SGD trop haut typiquement).
+  \item \'Evaluation : \textbf{mAP@0.5 et mAP@0.75} COCO via
+        \texttt{torchmetrics}, AP par classe, latence et FPS mesur\'es.
+\end{itemize}
+
+Budget : $\approx$ 8 \'epoques, 4--6\,h sur GPU 8--16 Go --- \emph{le plus gros
+poste de d\'epense du projet}, d'o\`u sa place en Tier 2 : on ne le lance
+qu'une fois le Tier 1 enti\`erement termin\'e. Attente r\'ealiste :
+mAP@0.5 $\approx$ 0{,}55--0{,}65 (les baselines publi\'ees s'entra\^inent sur
+3$\times$ plus de donn\'ees).
+
+% =====================================================================
+\section{\'Etape 8 --- Segmentation s\'emantique (Tier 3)}
+% =====================================================================
+
+Mod\`ele : \textbf{DeepLabV3-ResNet50} avec t\^ete auxiliaire. La loss est une
+entropie crois\'ee par pixel avec \texttt{ignore\_index=255} (les bords
+\guillemotleft{} void \guillemotright{} des masques VOC ne comptent ni dans la loss ni dans les
+m\'etriques), plus la loss auxiliaire pond\'er\'ee \`a 0{,}4 :
+\[
+\mathcal{L} = \mathcal{L}_{\text{principale}} + 0{,}4 \cdot \mathcal{L}_{\text{auxiliaire}}
+\]
+
+Le scheduler est polynomial (\guillemotleft{} poly \guillemotright{}, puissance 0{,}9), standard en
+segmentation. Les m\'etriques sont calcul\'ees par \textbf{matrice de confusion
+en streaming} (accumul\'ee batch par batch, sans stocker toutes les
+pr\'edictions) : pixel accuracy, IoU par classe, mIoU, Dice.
+
+Rappel du point dataset : l'entra\^inement utilise les listes officielles
+\texttt{ImageSets/Segmentation/} de VOC2012 ($\approx$ 1\,464 images de train),
+pas le split maison --- car seule cette fraction poss\`ede des masques.
+Budget : $\approx$ 20 \'epoques, 3--4\,h GPU ; attente : mIoU $\approx$ 0{,}55--0{,}65.
+
+% =====================================================================
+\section{\'Etape 9 --- Kubernetes local et pipeline Kubeflow (Tier 4)}
+% =====================================================================
+
+\subsection{Kubernetes : les bons primitifs, \`a l'\'echelle d'un laptop}
+
+Les manifestes de \texttt{deployment/kubernetes/} ciblent \textbf{Minikube ou
+Kind} --- le README le dit explicitement pour ne jamais laisser croire \`a une
+exp\'erience de cluster de production multi-n\oe uds.
+
+\begin{lstlisting}[style=sh]
+minikube start
+docker build -t cv-mlops-api:0.1.0 .
+minikube image load cv-mlops-api:0.1.0
+kubectl apply -f deployment/kubernetes/
+kubectl get pods -n cv-mlops
+kubectl port-forward svc/cv-mlops-api 8000:8000 -n cv-mlops
+\end{lstlisting}
+
+Ce que les manifestes d\'emontrent (et que vous devez savoir justifier) :
+
+\begin{center}
+\begin{tabular}{@{}lp{8.6cm}@{}}
+\toprule
+\textbf{Primitive} & \textbf{Justification} \\
+\midrule
+\texttt{readinessProbe} sur \texttt{/health} & Le pod ne re\c coit du trafic que quand les mod\`eles sont charg\'es \\
+\texttt{livenessProbe} & Red\'emarre un pod bloqu\'e \\
+\texttt{requests/limits} CPU-m\'emoire & Permet au scheduler de placer les pods et \'evite qu'un pod affame le n\oe ud \\
+\texttt{RollingUpdate}, \texttt{maxUnavailable: 0} & D\'eploiement sans interruption de service \\
+\texttt{ConfigMap} & La configuration change sans reconstruire l'image \\
+HPA (optionnel) & Auto-scaling CPU 70\,\%, 2 \`a 5 r\'epliques \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Deltas connus vers la production (\`a citer en entretien) : registre d'images
+priv\'e, conteneur non-root, PodDisruptionBudget, ingress + TLS r\'eels, mod\`eles
+charg\'es depuis un object store plut\^ot qu'embarqu\'es dans l'image.
+
+\subsection{Kubeflow : pipeline-as-code avec des portes}
+
+\texttt{pipelines/kubeflow/pipeline.py} d\'efinit avec le SDK KFP v2 :
+
+\begin{center}
+\texttt{ingest} $\rightarrow$ \texttt{validate} (porte) $\rightarrow$ \texttt{preprocess}
+$\rightarrow$ \texttt{train} $\rightarrow$ \texttt{evaluate} $\rightarrow$
+\texttt{export\_onnx} (porte de parit\'e) $\rightarrow$ \texttt{benchmark}
+\end{center}
+
+\begin{lstlisting}[style=sh]
+python pipelines/kubeflow/pipeline.py --run-local   # runner local, sans cluster
+python pipelines/kubeflow/pipeline.py --compile     # -> pipeline.yaml deployable
+\end{lstlisting}
+
+\textbf{P\'erim\`etre honn\^ete} : le pipeline s'ex\'ecute avec le runner local
+(\texttt{SubprocessRunner}) et se compile en YAML valide pour une vraie
+installation Kubeflow --- mais il n'a \emph{pas} \'et\'e d\'eploy\'e sur une instance
+manag\'ee. Sur un vrai cluster, il faudrait : une image d'entra\^inement pouss\'ee
+dans un registre (au lieu de \texttt{pip install} dans les composants), un
+PVC/object store pour les donn\'ees, des ressources par composant, et un
+serveur MLflow persistant.
+
+% =====================================================================
+\section{\'Etape 10 --- Tests : la strat\'egie en deux couches}
+% =====================================================================
+
+\begin{lstlisting}[style=sh]
+pytest tests/ -q
+\end{lstlisting}
+
+La suite est con\c cue pour tourner dans \emph{deux environnements} :
+
+\begin{enumerate}[nosep]
+  \item \textbf{Tests sans torch} (tournent partout, y compris en CI l\'eg\`ere et
+        dans le conteneur de serving) : parsing XML, la validation attrape
+        r\'eellement une annotation corrompue, d\'eterminisme du split, stats et
+        \texttt{pos\_weight}, coh\'erence des configs (\texttt{num\_classes} vs
+        liste de classes), wrapper ONNX Runtime, pr\'etraitement, et \textbf{tous
+        les endpoints de l'API} --- y compris les chemins d'erreur 415/422/503.
+  \item \textbf{Tests avec torch} (machine d'entra\^inement, marqu\'es
+        \texttt{skipif}) : forward des trois mod\`eles, gel/d\'egel, datasets avec
+        transforms, aller-retour checkpoint $\rightarrow$ ONNX $\rightarrow$
+        parit\'e, et un \emph{smoke test d'entra\^inement} d'une \'epoque sur un
+        dataset synth\'etique.
+\end{enumerate}
+
+Deux astuces d'ing\'enierie de test \`a retenir :
+\begin{itemize}[nosep]
+  \item \textbf{Mini-VOC synth\'etique} : une fixture pytest g\'en\`ere 8 images,
+        leurs XML et leurs masques dans un dossier temporaire. Aucun test ne
+        t\'el\'echarge quoi que ce soit.
+  \item \textbf{Mod\`ele ONNX construit \`a la main} (via \texttt{onnx.helper},
+        sans torch) : un \guillemotleft{} classifieur \guillemotright{} minuscule qui permet de tester
+        l'API compl\`ete m\^eme dans l'environnement de serving all\'eg\'e.
+\end{itemize}
+
+\begin{lstlisting}[style=sh]
+# A lancer EN PREMIER sur votre machine (tests + mini-run bout en bout ~10 min)
+bash scripts/smoke_test.sh
+\end{lstlisting}
+
+Qualit\'e de code : \texttt{black}, \texttt{ruff}, \texttt{mypy}
+(configur\'es dans \texttt{pyproject.toml}), et une CI GitHub Actions qui joue
+le lint et la couche de tests sans torch.
+
+% =====================================================================
+\section{Feuille de route d'ex\'ecution et budget}
+% =====================================================================
+
+Ordre recommand\'e sur votre machine :
+
+\begin{enumerate}[nosep]
+  \item \texttt{bash scripts/init\_git\_history.sh} --- initialise le d\'ep\^ot avec
+        l'historique par phases, puis \texttt{git remote add} + \texttt{push}.
+  \item \texttt{bash scripts/smoke\_test.sh} --- v\'erifie \emph{tout} en
+        $\approx$ 10 min sur 200 images.
+  \item \texttt{bash scripts/run\_tier1.sh} --- Tier 1 complet
+        ($\approx$ 45--75 min GPU).
+  \item Reporter les chiffres mesur\'es (m\'etriques, benchmark) dans le README.
+  \item \texttt{bash scripts/run\_tier2\_detection.sh} (4--6 h GPU), puis
+        \texttt{run\_tier3\_segmentation.sh} (3--4 h GPU) si le temps le permet.
+  \item Tier 4 : Minikube + runner Kubeflow local.
+\end{enumerate}
+
+\begin{center}
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{T\^ache} & \textbf{Mod\`ele} & \textbf{\'Epoques} & \textbf{Temps GPU estim\'e} \\
+\midrule
+Classification & ResNet18 (ImageNet) & 15 (early stop) & 30--60 min \\
+D\'etection & Faster R-CNN R50-FPN (COCO) & 8 & 4--6 h \\
+Segmentation & DeepLabV3-R50 & 20 & 3--4 h \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{Total (avec it\'erations Tier 1)}} & 15--25 h \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+% =====================================================================
+\section{Pr\'eparer l'entretien : les questions qui tombent}
+% =====================================================================
+
+Le README contient les r\'eponses compl\`etes ; voici la logique \`a m\'emoriser.
+
+\begin{description}[style=nextline]
+  \item[Pourquoi VOC et pas COCO ?] Le budget compute \'etait une \emph{donn\'ee
+    d'entr\'ee} de la conception, pas une excuse. VOC sert les trois t\^aches et
+    garde chaque boucle d'it\'eration en minutes/heures. COCO multiplierait
+    chaque boucle par $\approx$ 25 sans rien apprendre de plus sur le cycle de vie.
+  \item[Pourquoi du multi-label ?] Les images VOC contiennent plusieurs
+    classes ; un softmax serait math\'ematiquement faux. Sigmo\"ide + BCE +
+    \texttt{pos\_weight} + F1 macro forment un tout coh\'erent.
+  \item[Comment avez-vous g\'er\'e le d\'es\'equilibre ?] Mesur\'e d'abord
+    (\texttt{dataset\_stats.py}), trait\'e ensuite (\texttt{pos\_weight}
+    plafonn\'e), s\'electionn\'e sur une m\'etrique macro, et v\'erifi\'e a
+    posteriori (analyse d'erreurs : le F1 des classes rares reste le plus bas).
+  \item[Pourquoi ONNX ?] D\'ecouplage entra\^inement/serving, gain de latence
+    CPU, et surtout la \emph{porte de parit\'e num\'erique} \`a l'export.
+  \item[Quelle est la limite principale du projet ?] L'\'echelle : dataset
+    r\'eduit, \'epoques plafonn\'ees, chiffres non comparables aux benchmarks
+    publi\'es. C'est assum\'e et document\'e --- l'objet du projet est le cycle de
+    vie, pas le score.
+  \item[Quels tiers avez-vous termin\'es, et pourquoi ce d\'ecoupage ?] La
+    r\'eponse attendue n'est pas la liste, c'est la \emph{m\'ethode} : une tranche
+    verticale compl\`ete et test\'ee avant d'\'elargir, coupe par le bas de la
+    liste de priorit\'es, jamais au milieu du pipeline.
+\end{description}
+
+% =====================================================================
+\section{Annexe --- Aide-m\'emoire des commandes}
+% =====================================================================
+
+\begin{lstlisting}[style=sh]
+# --- Donnees ---
+python src/data/download_voc.py --config configs/data.yaml [--subset-size N]
+python src/data/validate_dataset.py --config configs/data.yaml
+python src/data/dataset_stats.py --config configs/data.yaml
+python src/data/preprocessing.py --config configs/data.yaml
+
+# --- Entrainement (chaque script accepte --epochs / --max-batches) ---
+python src/training/train_classification.py --config configs/classification.yaml
+python src/training/train_detection.py      --config configs/detection.yaml
+python src/training/train_segmentation.py   --config configs/segmentation.yaml
+
+# --- Evaluation / analyse ---
+python src/evaluation/evaluate_classification.py
+python src/evaluation/evaluate_detection.py
+python src/evaluation/evaluate_segmentation.py
+python src/evaluation/error_analysis.py
+
+# --- Export + benchmark ---
+python src/inference/export_onnx.py --task classification \
+    --checkpoint models/checkpoints/classification_best.pt
+python src/evaluation/benchmark.py --task classification --backend both \
+    --checkpoint models/checkpoints/classification_best.pt \
+    --model models/onnx/classification.onnx
+
+# --- Serving ---
+uvicorn src.api.main:app --host 0.0.0.0 --port 8000
+docker compose up --build
+mlflow ui --port 5000
+
+# --- Kubernetes / Kubeflow ---
+kubectl apply -f deployment/kubernetes/
+python pipelines/kubeflow/pipeline.py --run-local
+
+# --- Tests ---
+pytest tests/ -q
+bash scripts/smoke_test.sh
+\end{lstlisting}
+
+\end{document}

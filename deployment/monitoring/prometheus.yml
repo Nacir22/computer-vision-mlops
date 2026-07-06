@@ -1,0 +1,12 @@
+# Minimal Prometheus scrape config (optional stretch — not wired by default).
+# To expose metrics from the API, add prometheus-fastapi-instrumentator to
+# requirements-serve.txt and instrument the app in src/api/main.py, then:
+#   docker run -p 9090:9090 -v $(pwd)/deployment/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml prom/prometheus
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: cv-mlops-api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["host.docker.internal:8000"]

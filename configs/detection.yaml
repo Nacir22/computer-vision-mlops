@@ -1,0 +1,53 @@
+# Tier 2 — object detection with Faster R-CNN ResNet50-FPN (COCO-pretrained).
+#
+# Compute budget: 8 epochs x ~25-40 min/epoch on a 8-16 GB GPU with 5k images
+# ≈ 4-6 hours. This dominates the project's training budget — see README.
+# Expect mAP@0.5 ≈ 0.55-0.65 on VOC2007 val at this budget (portfolio-scale,
+# not SOTA; full VOC training runs are typically 12+ epochs on trainval 07+12).
+
+task: detection
+
+data:
+  config: configs/data.yaml
+  # Faster R-CNN handles variable sizes; transform resizes internally.
+  min_size: 600
+  max_size: 1000
+  batch_size: 4            # 8 GB VRAM-safe for ResNet50-FPN; raise to 8 on 16 GB
+  num_workers: 4
+
+model:
+  architecture: fasterrcnn_resnet50_fpn
+  pretrained: true          # COCO weights — never train from scratch
+  num_classes: 21           # 20 VOC classes + background
+  trainable_backbone_layers: 3
+
+training:
+  epochs: 8
+  optimizer: sgd
+  lr: 5.0e-3
+  momentum: 0.9
+  weight_decay: 5.0e-4
+  scheduler: step
+  lr_step_size: 5
+  lr_gamma: 0.1
+  mixed_precision: true
+  grad_clip_norm: 10.0
+  early_stopping:
+    patience: 3
+    metric: val_map_50
+    mode: max
+  seed: 42
+
+evaluation:
+  score_threshold: 0.05     # low threshold for mAP computation
+  iou_thresholds: [0.5]
+  report_score_threshold: 0.5   # threshold used for the demo/API
+
+checkpoints:
+  dir: models/checkpoints
+  filename: detection_best.pt
+  save_last: true
+
+mlflow:
+  config: configs/mlflow.yaml
+  run_name: detection-fasterrcnn-r50fpn

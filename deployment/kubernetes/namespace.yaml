@@ -1,0 +1,8 @@
+# Local-cluster deployment (Minikube/Kind). Not a production multi-node setup —
+# see README "Kubernetes" section for what would change in production.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cv-mlops
+  labels:
+    app.kubernetes.io/part-of: cv-mlops-pascal-voc

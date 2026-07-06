@@ -1,0 +1,20 @@
+# Optional: requires an ingress controller (minikube addons enable ingress)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cv-mlops-api
+  namespace: cv-mlops
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"   # image uploads
+spec:
+  rules:
+    - host: cv-mlops.local   # add to /etc/hosts pointing at `minikube ip`
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: cv-mlops-api
+                port:
+                  number: 8000

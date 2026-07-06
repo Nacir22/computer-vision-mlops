@@ -1,0 +1,40 @@
+# Core ML
+torch>=2.2,<3.0
+torchvision>=0.17
+numpy>=1.24,<2.0
+pandas>=2.0
+scikit-learn>=1.3
+
+# CV / augmentation
+opencv-python-headless>=4.8
+albumentations>=2.0
+Pillow>=10.0
+
+# Experiment tracking
+mlflow>=2.10
+
+# Export / optimized inference
+onnx>=1.15
+onnxruntime>=1.17
+
+# Serving
+fastapi>=0.110
+uvicorn[standard]>=0.27
+python-multipart>=0.0.9
+
+# Metrics (detection mAP)
+torchmetrics>=1.3
+pycocotools>=2.0.7
+
+# Config / utils
+PyYAML>=6.0
+matplotlib>=3.7
+tqdm>=4.66
+requests>=2.31
+
+# Dev
+pytest>=8.0
+httpx>=0.27
+black>=24.0
+ruff>=0.3
+mypy>=1.8

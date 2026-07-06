@@ -1,0 +1,33 @@
+{
+  "__comment": "Minimal Grafana dashboard for the API (optional stretch). Import via Grafana UI -> Dashboards -> Import. Assumes the Prometheus scrape config in prometheus.yml and prometheus-fastapi-instrumentator metrics.",
+  "title": "CV MLOps API",
+  "uid": "cv-mlops-api",
+  "schemaVersion": 39,
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Request rate (req/s)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        { "expr": "sum(rate(http_requests_total{handler!~\"/metrics|/health\"}[5m])) by (handler)" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "p95 latency (s)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        { "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le, handler))" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "5xx errors",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        { "expr": "sum(rate(http_requests_total{status=~\"5..\"}[5m]))" }
+      ]
+    }
+  ]
+}

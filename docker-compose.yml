@@ -1,0 +1,28 @@
+services:
+  api:
+    build: .
+    image: cv-mlops-api
+    ports:
+      - "8000:8000"
+    environment:
+      - INFERENCE_CONFIG=configs/inference.yaml
+    volumes:
+      # mount exported models so you don't rebuild the image per model update
+      - ./models/onnx:/app/models/onnx:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  mlflow:
+    # Optional: browse local runs at http://localhost:5000 (dev convenience)
+    image: ghcr.io/mlflow/mlflow:v2.14.1
+    command: mlflow ui --host 0.0.0.0 --port 5000 --backend-store-uri /mlruns
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./mlruns:/mlruns:ro
+    profiles: ["dev"]

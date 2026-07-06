@@ -1,0 +1,58 @@
+# Tier 1 — multi-label image classification on Pascal VOC.
+# VOC images contain multiple object categories, so this is MULTI-LABEL
+# classification (sigmoid + BCE), not single-label softmax.
+#
+# Compute budget: ~15 epochs x ~2-4 min/epoch on an 8-16 GB GPU ≈ 30-60 min.
+# CPU-only: roughly 10-15x slower; reduce subset_size and epochs for CPU runs.
+
+task: classification
+
+data:
+  config: configs/data.yaml
+  image_size: 224
+  batch_size: 32          # fits comfortably in 8 GB VRAM with ResNet18 @ 224px
+  num_workers: 4
+
+model:
+  # resnet18 (default) or mobilenet_v3_large
+  architecture: resnet18
+  pretrained: true
+  num_classes: 20
+  # Stage 1: train only the classifier head; stage 2: unfreeze last block.
+  freeze_backbone: true
+  unfreeze_at_epoch: 5     # -1 to never unfreeze
+
+training:
+  epochs: 15
+  optimizer: adamw
+  lr: 1.0e-3
+  backbone_lr: 1.0e-4      # lower LR for unfrozen backbone params
+  weight_decay: 1.0e-4
+  scheduler: cosine        # cosine | step | none
+  warmup_epochs: 1
+  mixed_precision: true    # auto-disabled on CPU
+  grad_clip_norm: 5.0
+  early_stopping:
+    patience: 5
+    metric: val_f1_macro
+    mode: max
+  seed: 42
+
+loss:
+  name: bce_with_logits
+  # Per-class positive weights to counter imbalance (computed from train split
+  # by dataset_stats.py; set use_pos_weight: false to disable).
+  use_pos_weight: true
+
+evaluation:
+  # Threshold for turning sigmoid scores into predicted labels
+  decision_threshold: 0.5
+
+checkpoints:
+  dir: models/checkpoints
+  filename: classification_best.pt
+  save_last: true
+
+mlflow:
+  config: configs/mlflow.yaml
+  run_name: classification-resnet18

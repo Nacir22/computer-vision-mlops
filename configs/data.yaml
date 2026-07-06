@@ -1,0 +1,50 @@
+# Dataset configuration — subsampled Pascal VOC for fast, budget-friendly iteration.
+#
+# Default: VOC2007 trainval (~5,011 images). Small by modern standards, but:
+#   - downloads in minutes (~450 MB) vs COCO (~20 GB)
+#   - one epoch of classification fine-tuning ~2-4 min on an 8 GB GPU
+#   - has bboxes for all images and segmentation masks for a ~422-image subset
+#     (VOC2012 has ~2,913 seg-labeled images — use voc2012 for segmentation scale-up)
+
+dataset:
+  name: pascal_voc
+  root: data/raw
+  year: "2007"            # "2007" (default, fast) or "2012" (scale-up)
+  image_set: trainval
+  # Cap number of images for quick local runs; null = use all.
+  subset_size: null
+  download: true
+
+split:
+  # Stratified-ish train/val split saved to data/processed/splits for reproducibility
+  val_fraction: 0.2
+  seed: 42
+  output_dir: data/processed/splits
+
+classes:
+  - aeroplane
+  - bicycle
+  - bird
+  - boat
+  - bottle
+  - bus
+  - car
+  - cat
+  - chair
+  - cow
+  - diningtable
+  - dog
+  - horse
+  - motorbike
+  - person
+  - pottedplant
+  - sheep
+  - sofa
+  - train
+  - tvmonitor
+
+validation:
+  # Thresholds used by validate_dataset.py
+  min_image_size: 32        # reject images smaller than this on either side
+  max_aspect_ratio: 6.0     # warn above this
+  min_bbox_size: 2          # pixels; reject degenerate boxes

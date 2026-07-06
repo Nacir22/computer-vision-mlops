@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cv-mlops-config
+  namespace: cv-mlops
+data:
+  INFERENCE_CONFIG: "configs/inference.yaml"
+  # Override any config value via env if needed; the app reads INFERENCE_CONFIG
+  # at startup (src/api/main.py).

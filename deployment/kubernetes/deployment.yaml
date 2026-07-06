@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cv-mlops-api
+  namespace: cv-mlops
+  labels:
+    app: cv-mlops-api
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0        # zero-downtime rollout
+  selector:
+    matchLabels:
+      app: cv-mlops-api
+  template:
+    metadata:
+      labels:
+        app: cv-mlops-api
+    spec:
+      containers:
+        - name: api
+          # Build locally, then load into the cluster:
+          #   docker build -t cv-mlops-api:0.1.0 .
+          #   minikube image load cv-mlops-api:0.1.0   (or: kind load docker-image ...)
+          image: cv-mlops-api:0.1.0
+          imagePullPolicy: IfNotPresent   # local image — never pull from a registry
+          ports:
+            - containerPort: 8000
+              name: http
+          envFrom:
+            - configMapRef:
+                name: cv-mlops-config
+          resources:
+            # Sized for a laptop-class Minikube node; raise for real traffic.
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            failureThreshold: 3
+          securityContext:
+            runAsNonRoot: false   # python:3.10-slim runs as root; harden for prod
+            allowPrivilegeEscalation: false

@@ -1,0 +1,36 @@
+# Inference / serving / benchmarking configuration.
+
+models:
+  classification:
+    onnx_path: models/onnx/classification.onnx
+    checkpoint: models/checkpoints/classification_best.pt
+    image_size: 224
+    decision_threshold: 0.5
+  detection:
+    onnx_path: models/onnx/detection.onnx
+    checkpoint: models/checkpoints/detection_best.pt
+    score_threshold: 0.5
+    max_detections: 100
+  segmentation:
+    onnx_path: models/onnx/segmentation.onnx
+    checkpoint: models/checkpoints/segmentation_best.pt
+    image_size: 480
+
+onnx_export:
+  opset: 17
+  dynamic_batch: true      # classification/segmentation; detection is fixed-shape
+  validate_outputs: true   # compare PyTorch vs ONNX Runtime outputs (atol below)
+  atol: 1.0e-3
+
+benchmark:
+  warmup_iterations: 10
+  iterations: 100
+  batch_sizes: [1, 8]
+  # Only used if onnxruntime-gpu + CUDA EP actually available; falls back to CPU.
+  providers: [CUDAExecutionProvider, CPUExecutionProvider]
+
+api:
+  host: 0.0.0.0
+  port: 8000
+  max_upload_mb: 10
+  allowed_content_types: [image/jpeg, image/png]

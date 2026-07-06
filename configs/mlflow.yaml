@@ -1,0 +1,14 @@
+# MLflow tracking — local file store (no server needed for a portfolio project).
+# To use a remote server later: set tracking_uri to e.g. http://mlflow.internal:5000
+# or export MLFLOW_TRACKING_URI (env var wins over this file).
+
+tracking_uri: file:./mlruns
+experiment_name: cv-mlops-pascal-voc
+
+log:
+  params: true
+  metrics: true
+  # Artifacts logged per run: confusion matrix, sample predictions,
+  # best checkpoint, ONNX model, training curves.
+  artifacts: true
+  log_models: false   # we log checkpoints/ONNX as artifacts; skip mlflow.pytorch flavor to keep runs light
